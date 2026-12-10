@@ -129,6 +129,47 @@ class BirthdayModal(discord.ui.Modal, title="Register your birthday"):
         )
 
 
+class BirthdayListView(discord.ui.View):
+    def __init__(self, rows, page=0):
+        super().__init__(timeout=180)
+        self.rows = rows
+        self.page = page
+        self.page_size = 15
+        self.update_buttons()
+
+    def make_embed(self):
+        start = self.page * self.page_size
+        page_rows = self.rows[start:start + self.page_size]
+        lines = [
+            f"🎂 <@{user_id}> — **{date(2000, month, day).strftime('%d %B')}**"
+            for user_id, month, day in page_rows
+        ]
+        total_pages = max(1, (len(self.rows) + self.page_size - 1) // self.page_size)
+        description = "\\n".join(lines) if lines else "No birthdays have been registered yet."
+        return discord.Embed(
+            title="🎂 EXTINCTION — Member Birthdays",
+            description=description,
+            color=discord.Color.gold(),
+        ).set_footer(text=f"{len(self.rows)} registered members • Page {self.page + 1}/{total_pages}")
+
+    def update_buttons(self):
+        total_pages = max(1, (len(self.rows) + self.page_size - 1) // self.page_size)
+        self.previous_page.disabled = self.page <= 0
+        self.next_page.disabled = self.page >= total_pages - 1
+
+    @discord.ui.button(label="Previous", emoji="⬅️", style=discord.ButtonStyle.secondary)
+    async def previous_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page -= 1
+        self.update_buttons()
+        await interaction.response.edit_message(embed=self.make_embed(), view=self)
+
+    @discord.ui.button(label="Next", emoji="➡️", style=discord.ButtonStyle.secondary)
+    async def next_page(self, interaction: discord.Interaction, button: discord.ui.Button):
+        self.page += 1
+        self.update_buttons()
+        await interaction.response.edit_message(embed=self.make_embed(), view=self)
+
+
 class BirthdayPanel(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
@@ -152,6 +193,20 @@ class BirthdayPanel(discord.ui.View):
         else:
             result = "You haven't registered a birthday yet. Click **Set My Birthday**."
         await interaction.response.send_message(result, ephemeral=True)
+
+    @discord.ui.button(
+        label="View All Birthdays", style=discord.ButtonStyle.success,
+        emoji="📋", custom_id="extinction_birthday:all"
+    )
+    async def view_all_birthdays(self, interaction: discord.Interaction, button: discord.ui.Button):
+        with connect() as db:
+            rows = db.execute(
+                "SELECT user_id, month, day FROM birthdays ORDER BY month, day, user_id"
+            ).fetchall()
+        view = BirthdayListView(rows)
+        await interaction.response.send_message(
+            embed=view.make_embed(), view=view, ephemeral=False
+        )
 
     @discord.ui.button(
         label="Remove My Birthday", style=discord.ButtonStyle.danger,
