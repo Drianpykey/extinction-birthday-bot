@@ -34,6 +34,7 @@ def connect():
         year INTEGER NOT NULL,
         PRIMARY KEY (user_id, year)
     )""")
+    db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     db.commit()
     return db
 
@@ -81,6 +82,95 @@ async def birthday_show(interaction: discord.Interaction):
 
 bot.tree.add_command(birthday_group)
 
+class BirthdayModal(discord.ui.Modal, title="Register your birthday"):
+    birth_date = discord.ui.TextInput(
+        label="Your date of birth (YYYY-MM-DD)",
+        placeholder="1995-08-24",
+        max_length=10,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        try:
+            parsed = date.fromisoformat(str(self.birth_date).strip())
+            if parsed > datetime.now(TIMEZONE).date() or parsed.year < 1900:
+                raise ValueError
+        except ValueError:
+            await interaction.response.send_message(
+                "Please enter a valid date in YYYY-MM-DD format.", ephemeral=True
+            )
+            return
+        with connect() as db:
+            db.execute(
+                "INSERT INTO birthdays(user_id, month, day, year, updated_at) VALUES(?,?,?,?,?) "
+                "ON CONFLICT(user_id) DO UPDATE SET month=excluded.month, day=excluded.day, "
+                "year=excluded.year, updated_at=excluded.updated_at",
+                (interaction.user.id, parsed.month, parsed.day, parsed.year, datetime.now(TIMEZONE).isoformat()),
+            )
+        await interaction.response.send_message(
+            f"🎂 Your birthday has been saved as **{parsed.strftime('%d %B')}**!", ephemeral=True
+        )
+
+
+class BirthdayPanel(discord.ui.View):
+    def __init__(self):
+        super().__init__(timeout=None)
+
+    @discord.ui.button(
+        label="Set My Birthday", style=discord.ButtonStyle.primary,
+        emoji="🎂", custom_id="extinction_birthday:set"
+    )
+    async def set_birthday(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.send_modal(BirthdayModal())
+
+    @discord.ui.button(
+        label="View My Birthday", style=discord.ButtonStyle.secondary,
+        emoji="📅", custom_id="extinction_birthday:show"
+    )
+    async def show_birthday(self, interaction: discord.Interaction, button: discord.ui.Button):
+        with connect() as db:
+            row = db.execute("SELECT month, day FROM birthdays WHERE user_id=?", (interaction.user.id,)).fetchone()
+        if row:
+            result = f"Your registered birthday is **{date(2000, row[0], row[1]).strftime('%d %B')}**."
+        else:
+            result = "You haven't registered a birthday yet. Click **Set My Birthday**."
+        await interaction.response.send_message(result, ephemeral=True)
+
+    @discord.ui.button(
+        label="Remove My Birthday", style=discord.ButtonStyle.danger,
+        emoji="🗑️", custom_id="extinction_birthday:remove"
+    )
+    async def remove_birthday(self, interaction: discord.Interaction, button: discord.ui.Button):
+        with connect() as db:
+            cursor = db.execute("DELETE FROM birthdays WHERE user_id=?", (interaction.user.id,))
+        result = "Your birthday registration has been removed." if cursor.rowcount else "You don't have a registered birthday."
+        await interaction.response.send_message(result, ephemeral=True)
+
+
+async def ensure_birthday_panel():
+    channel = bot.get_channel(BIRTHDAY_CHANNEL_ID) or await bot.fetch_channel(BIRTHDAY_CHANNEL_ID)
+    with connect() as db:
+        row = db.execute("SELECT value FROM settings WHERE key='panel_message_id'").fetchone()
+    if row:
+        try:
+            message = await channel.fetch_message(int(row[0]))
+            await message.edit(view=BirthdayPanel())
+            return
+        except (discord.NotFound, discord.Forbidden, ValueError):
+            pass
+    message = await channel.send(
+        "**🎂 EXTINCTION BIRTHDAYS**\\nClick **Set My Birthday** below to register your birthday. "
+        "Your date is private; only the birthday announcement is shared with the server.",
+        view=BirthdayPanel(),
+    )
+    with connect() as db:
+        db.execute(
+            "INSERT INTO settings(key, value) VALUES('panel_message_id', ?) "
+            "ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+            (str(message.id),),
+        )
+
+
 
 async def announce_birthdays():
     today = datetime.now(TIMEZONE).date()
@@ -119,6 +209,12 @@ async def before_birthday_checker():
 
 @bot.event
 async def on_ready():
+    bot.add_view(BirthdayPanel())
+    try:
+        await ensure_birthday_panel()
+        print("Birthday registration panel is ready.")
+    except Exception as exc:
+        print(f"Could not create birthday panel: {exc}")
     guild = discord.Object(id=int(os.getenv("GUILD_ID", "1572611846282809376")))
     bot.tree.copy_global_to(guild=guild)
     synced = await bot.tree.sync(guild=guild)
