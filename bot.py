@@ -282,17 +282,38 @@ async def announce_birthdays():
                     print(f"Could not send birthday reminder for {user_id}: {exc}")
         rows = db.execute("SELECT user_id FROM birthdays WHERE month=? AND day=?", (today.month, today.day)).fetchall()
         for (user_id,) in rows:
-            if db.execute("SELECT 1 FROM announcements WHERE user_id=? AND year=?", (user_id, today.year)).fetchone():
-                continue
+            birthday_text = (
+                f"🎉🎂 **HAPPY BIRTHDAY, <@{user_id}>!** 🎂🎉\n\n"
+                f"Today is yours — stand tall and own your story,\n"
+                f"May every new step bring purpose and glory.\n"
+                f"May courage guide you when the road is long,\n"
+                f"May hope keep you steady and your spirit strong.\n"
+                f"From everyone at **EXTINCTION** — keep rising, keep shining, and enjoy your day! 🥳"
+            )
+            already_announced = db.execute(
+                "SELECT 1 FROM announcements WHERE user_id=? AND year=?", (user_id, today.year)
+            ).fetchone()
             try:
-                birthday_message = await channel.send(
-                    f"🎉🎂 **HAPPY BIRTHDAY, <@{user_id}>!** 🎂🎉\n\n"
-                    f"Today is yours — stand tall and own your story,\n"
-                    f"May every new step bring purpose and glory.\n"
-                    f"May courage guide you when the road is long,\n"
-                    f"May hope keep you steady and your spirit strong.\n"
-                    f"From everyone at **EXTINCTION** — keep rising, keep shining, and enjoy your day! 🥳"
-                )
+                if already_announced:
+                    scheduled = db.execute(
+                        "SELECT message_id FROM scheduled_deletions WHERE channel_id=?",
+                        (channel.id,),
+                    ).fetchall()
+                    updated_existing = False
+                    for (message_id,) in scheduled:
+                        try:
+                            previous_message = await channel.fetch_message(message_id)
+                        except discord.NotFound:
+                            continue
+                        if f"<@{user_id}>" in previous_message.content and "Happy birthday" in previous_message.content:
+                            await previous_message.edit(content=birthday_text)
+                            updated_existing = True
+                            break
+                    if not updated_existing:
+                        print(f"Could not find the existing birthday announcement to update for {user_id}.")
+                    continue
+
+                birthday_message = await channel.send(birthday_text)
                 delete_at = datetime.now(TIMEZONE) + __import__("datetime").timedelta(days=2)
                 db.execute(
                     "INSERT OR REPLACE INTO scheduled_deletions(message_id, channel_id, delete_at) VALUES(?,?,?)",
@@ -301,7 +322,7 @@ async def announce_birthdays():
                 db.execute("INSERT OR IGNORE INTO announcements(user_id, year) VALUES(?,?)", (user_id, today.year))
                 db.commit()
             except discord.Forbidden:
-                print("Missing permission to send messages in the birthday channel.")
+                print("Missing permission to send birthday announcements in the birthday channel.")
                 return
             except discord.HTTPException as exc:
                 print(f"Could not announce birthday for {user_id}: {exc}")
