@@ -204,6 +204,7 @@ class BirthdayPanel(discord.ui.View):
         emoji="📋", custom_id="extinction_birthday:all"
     )
     async def view_all_birthdays(self, interaction: discord.Interaction, button: discord.ui.Button):
+        await interaction.response.defer(ephemeral=False)
         with connect() as db:
             rows = db.execute(
                 "SELECT user_id, month, day FROM birthdays ORDER BY month, day, user_id"
@@ -219,7 +220,7 @@ class BirthdayPanel(discord.ui.View):
             member_name = member.display_name if member else f"Former member ({user_id})"
             named_rows.append((member_name, month, day))
         view = BirthdayListView(named_rows)
-        await interaction.response.send_message(
+        await interaction.followup.send(
             embed=view.make_embed(), view=view, ephemeral=False
         )
 
