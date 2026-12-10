@@ -34,6 +34,11 @@ def connect():
         year INTEGER NOT NULL,
         PRIMARY KEY (user_id, year)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS reminders (
+        user_id INTEGER NOT NULL,
+        year INTEGER NOT NULL,
+        PRIMARY KEY (user_id, year)
+    )""")
     db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     db.commit()
     return db
@@ -174,12 +179,25 @@ async def ensure_birthday_panel():
 
 async def announce_birthdays():
     today = datetime.now(TIMEZONE).date()
+    tomorrow = today + __import__("datetime").timedelta(days=1)
     try:
         channel = bot.get_channel(BIRTHDAY_CHANNEL_ID) or await bot.fetch_channel(BIRTHDAY_CHANNEL_ID)
     except (discord.NotFound, discord.Forbidden) as exc:
         print(f"Cannot access birthday channel {BIRTHDAY_CHANNEL_ID}: {exc}")
         return
     with connect() as db:
+        upcoming = db.execute("SELECT user_id FROM birthdays WHERE month=? AND day=?", (tomorrow.month, tomorrow.day)).fetchall()
+        for (user_id,) in upcoming:
+            if not db.execute("SELECT 1 FROM reminders WHERE user_id=? AND year=?", (user_id, today.year)).fetchone():
+                try:
+                    await channel.send(f"🎂 **Birthday tomorrow!** Everyone at **EXTINCTION** get ready to wish <@{user_id}> an amazing birthday! 🎉")
+                    db.execute("INSERT OR IGNORE INTO reminders(user_id, year) VALUES(?,?)", (user_id, today.year))
+                    db.commit()
+                except discord.Forbidden:
+                    print("Missing permission to send reminders in the birthday channel.")
+                    return
+                except discord.HTTPException as exc:
+                    print(f"Could not send birthday reminder for {user_id}: {exc}")
         rows = db.execute("SELECT user_id FROM birthdays WHERE month=? AND day=?", (today.month, today.day)).fetchall()
         for (user_id,) in rows:
             if db.execute("SELECT 1 FROM announcements WHERE user_id=? AND year=?", (user_id, today.year)).fetchone():
