@@ -48,12 +48,15 @@ def connect():
 @app_commands.describe(birth_date="Your birthday in YYYY-MM-DD format")
 async def birthday_set(interaction: discord.Interaction, birth_date: str):
     try:
-        parsed = date.fromisoformat(birth_date.strip())
+        raw_date = birth_date.strip()
+        if len(raw_date) != 10 or raw_date[4] != "-" or raw_date[7] != "-":
+            raise ValueError
+        parsed = date.fromisoformat(raw_date)
         if parsed > datetime.now(TIMEZONE).date() or parsed.year < 1900:
             raise ValueError
     except ValueError:
         await interaction.response.send_message(
-            "Use a valid date in YYYY-MM-DD format, for example 1995-08-24.",
+            "❌ Invalid date format. Please use **YYYY-MM-DD** (year-month-day), for example **1986-12-11**.",
             ephemeral=True,
         )
         return
@@ -90,19 +93,23 @@ bot.tree.add_command(birthday_group)
 class BirthdayModal(discord.ui.Modal, title="Register your birthday"):
     birth_date = discord.ui.TextInput(
         label="Your date of birth (YYYY-MM-DD)",
-        placeholder="1995-08-24",
+        placeholder="YYYY-MM-DD (e.g. 1986-12-11)",
         max_length=10,
         required=True,
     )
 
     async def on_submit(self, interaction: discord.Interaction):
         try:
-            parsed = date.fromisoformat(str(self.birth_date).strip())
+            raw_date = str(self.birth_date).strip()
+            if len(raw_date) != 10 or raw_date[4] != "-" or raw_date[7] != "-":
+                raise ValueError
+            parsed = date.fromisoformat(raw_date)
             if parsed > datetime.now(TIMEZONE).date() or parsed.year < 1900:
                 raise ValueError
         except ValueError:
             await interaction.response.send_message(
-                "Please enter a valid date in YYYY-MM-DD format.", ephemeral=True
+                "❌ Invalid date format. Please use **YYYY-MM-DD** (year-month-day), for example **1986-12-11**.",
+                ephemeral=True,
             )
             return
         with connect() as db:
