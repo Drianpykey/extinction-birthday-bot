@@ -285,7 +285,14 @@ async def announce_birthdays():
             if db.execute("SELECT 1 FROM announcements WHERE user_id=? AND year=?", (user_id, today.year)).fetchone():
                 continue
             try:
-                birthday_message = await channel.send(f"🎉🎂 Happy birthday, <@{user_id}>! Everyone at **EXTINCTION** wishes you an amazing day! 🥳")
+                birthday_message = await channel.send(
+                    f"🎉🎂 **HAPPY BIRTHDAY, <@{user_id}>!** 🎂🎉\n\n"
+                    f"Today is yours — stand tall and own your story,\n"
+                    f"May every new step bring purpose and glory.\n"
+                    f"May courage guide you when the road is long,\n"
+                    f"May hope keep you steady and your spirit strong.\n"
+                    f"From everyone at **EXTINCTION** — keep rising, keep shining, and enjoy your day! 🥳"
+                )
                 delete_at = datetime.now(TIMEZONE) + __import__("datetime").timedelta(days=2)
                 db.execute(
                     "INSERT OR REPLACE INTO scheduled_deletions(message_id, channel_id, delete_at) VALUES(?,?,?)",
