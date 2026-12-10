@@ -171,7 +171,8 @@ class BirthdayListView(discord.ui.View):
 
     @discord.ui.button(label="Close", emoji="✖️", style=discord.ButtonStyle.danger)
     async def close_list(self, interaction: discord.Interaction, button: discord.ui.Button):
-        await interaction.response.edit_message(content="Birthday list closed.", embed=None, view=None)
+        await interaction.response.defer()
+        await interaction.delete_original_response()
 
 
 class BirthdayPanel(discord.ui.View):
