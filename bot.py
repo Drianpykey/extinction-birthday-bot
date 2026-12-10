@@ -141,7 +141,7 @@ class BirthdayListView(discord.ui.View):
         start = self.page * self.page_size
         page_rows = self.rows[start:start + self.page_size]
         lines = [
-            f"🎂 <@{user_id}> — **{date(2000, month, day).strftime('%d %B')}**"
+            f"* <@{user_id}> {date(2000, month, day).strftime('%d %B')}"
             for user_id, month, day in page_rows
         ]
         total_pages = max(1, (len(self.rows) + self.page_size - 1) // self.page_size)
