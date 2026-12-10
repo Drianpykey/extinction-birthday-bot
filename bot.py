@@ -119,8 +119,12 @@ async def before_birthday_checker():
 
 @bot.event
 async def on_ready():
-    synced = await bot.tree.sync()
-    print(f"Logged in as {bot.user}; synced {len(synced)} global commands.")
+    guild = discord.Object(id=int(os.getenv("GUILD_ID", "1572611846282809376")))
+    bot.tree.copy_global_to(guild=guild)
+    synced = await bot.tree.sync(guild=guild)
+    bot.tree.clear_commands(guild=None)
+    await bot.tree.sync()
+    print(f"Logged in as {bot.user}; synced {len(synced)} commands to EXTINCTION.")
     if not birthday_checker.is_running():
         birthday_checker.start()
 
