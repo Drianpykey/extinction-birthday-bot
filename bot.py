@@ -141,11 +141,11 @@ class BirthdayListView(discord.ui.View):
         start = self.page * self.page_size
         page_rows = self.rows[start:start + self.page_size]
         lines = [
-            f"* <@{user_id}> {date(2000, month, day).strftime('%d %B')}"
-            for user_id, month, day in page_rows
+            f"* {member_name} {date(2000, month, day).strftime('%d %B')}"
+            for member_name, month, day in page_rows
         ]
         total_pages = max(1, (len(self.rows) + self.page_size - 1) // self.page_size)
-        description = "\\n".join(lines) if lines else "No birthdays have been registered yet."
+        description = "\n".join(lines) if lines else "No birthdays have been registered yet."
         return discord.Embed(
             title="🎂 EXTINCTION — Member Birthdays",
             description=description,
@@ -207,7 +207,17 @@ class BirthdayPanel(discord.ui.View):
             rows = db.execute(
                 "SELECT user_id, month, day FROM birthdays ORDER BY month, day, user_id"
             ).fetchall()
-        view = BirthdayListView(rows)
+        named_rows = []
+        for user_id, month, day in rows:
+            member = interaction.guild.get_member(user_id) if interaction.guild else None
+            if member is None and interaction.guild:
+                try:
+                    member = await interaction.guild.fetch_member(user_id)
+                except (discord.NotFound, discord.HTTPException):
+                    member = None
+            member_name = member.display_name if member else f"Former member ({user_id})"
+            named_rows.append((member_name, month, day))
+        view = BirthdayListView(named_rows)
         await interaction.response.send_message(
             embed=view.make_embed(), view=view, ephemeral=False
         )
@@ -235,7 +245,7 @@ async def ensure_birthday_panel():
         except (discord.NotFound, discord.Forbidden, ValueError):
             pass
     message = await channel.send(
-        "**🎂 EXTINCTION BIRTHDAYS**\\nClick **Set My Birthday** below to register your birthday. "
+        "**🎂 EXTINCTION BIRTHDAYS**\nClick **Set My Birthday** below to register your birthday. "
         "Your date is private; only the birthday announcement is shared with the server.",
         view=BirthdayPanel(),
     )
