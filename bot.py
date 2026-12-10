@@ -39,6 +39,11 @@ def connect():
         year INTEGER NOT NULL,
         PRIMARY KEY (user_id, year)
     )""")
+    db.execute("""CREATE TABLE IF NOT EXISTS scheduled_deletions (
+        message_id INTEGER PRIMARY KEY,
+        channel_id INTEGER NOT NULL,
+        delete_at TEXT NOT NULL
+    )""")
     db.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL)")
     db.commit()
     return db
@@ -210,7 +215,12 @@ async def announce_birthdays():
             if db.execute("SELECT 1 FROM announcements WHERE user_id=? AND year=?", (user_id, today.year)).fetchone():
                 continue
             try:
-                await channel.send(f"🎉🎂 Happy birthday, <@{user_id}>! Everyone at **EXTINCTION** wishes you an amazing day! 🥳")
+                birthday_message = await channel.send(f"🎉🎂 Happy birthday, <@{user_id}>! Everyone at **EXTINCTION** wishes you an amazing day! 🥳")
+                delete_at = datetime.now(TIMEZONE) + __import__("datetime").timedelta(days=2)
+                db.execute(
+                    "INSERT OR REPLACE INTO scheduled_deletions(message_id, channel_id, delete_at) VALUES(?,?,?)",
+                    (birthday_message.id, channel.id, delete_at.isoformat()),
+                )
                 db.execute("INSERT OR IGNORE INTO announcements(user_id, year) VALUES(?,?)", (user_id, today.year))
                 db.commit()
             except discord.Forbidden:
@@ -223,6 +233,24 @@ async def announce_birthdays():
 @tasks.loop(minutes=1)
 async def birthday_checker():
     await announce_birthdays()
+    now = datetime.now(TIMEZONE)
+    with connect() as db:
+        expired = db.execute(
+            "SELECT message_id, channel_id FROM scheduled_deletions WHERE delete_at<=?",
+            (now.isoformat(),),
+        ).fetchall()
+        for message_id, channel_id in expired:
+            try:
+                target_channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
+                message = await target_channel.fetch_message(message_id)
+                await message.delete()
+            except discord.NotFound:
+                pass
+            except (discord.Forbidden, discord.HTTPException) as exc:
+                print(f"Could not delete expired birthday message {message_id}: {exc}")
+                continue
+            db.execute("DELETE FROM scheduled_deletions WHERE message_id=?", (message_id,))
+        db.commit()
 
 
 @birthday_checker.before_loop
