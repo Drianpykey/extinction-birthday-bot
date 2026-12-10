@@ -222,9 +222,7 @@ async def announce_birthdays():
 
 @tasks.loop(minutes=1)
 async def birthday_checker():
-    now = datetime.now(TIMEZONE)
-    if now.hour == 9 and now.minute == 0:
-        await announce_birthdays()
+    await announce_birthdays()
 
 
 @birthday_checker.before_loop
