@@ -131,7 +131,9 @@ class BirthdayModal(discord.ui.Modal, title="Register your birthday"):
 
 class BirthdayListView(discord.ui.View):
     def __init__(self, rows, page=0):
-        super().__init__(timeout=180)
+        # Keep the pagination controls alive for as long as the bot process runs.
+        # Explicit custom IDs are required for a persistent Discord view.
+        super().__init__(timeout=None)
         self.rows = rows
         self.page = page
         self.page_size = 15
@@ -157,20 +159,26 @@ class BirthdayListView(discord.ui.View):
         self.previous_page.disabled = self.page <= 0
         self.next_page.disabled = self.page >= total_pages - 1
 
-    @discord.ui.button(label="Previous", emoji="⬅️", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Previous", emoji="⬅️", style=discord.ButtonStyle.secondary, custom_id="extinction_birthday:list:previous")
     async def previous_page(self, interaction: discord.Interaction, button: discord.ui.Button):
-        self.page -= 1
+        # Acknowledge immediately so Discord never times out the interaction.
+        await interaction.response.defer()
+        self.page = max(0, self.page - 1)
         self.update_buttons()
-        await interaction.response.edit_message(embed=self.make_embed(), view=self)
+        await interaction.edit_original_response(embed=self.make_embed(), view=self)
 
-    @discord.ui.button(label="Next", emoji="➡️", style=discord.ButtonStyle.secondary)
+    @discord.ui.button(label="Next", emoji="➡️", style=discord.ButtonStyle.secondary, custom_id="extinction_birthday:list:next")
     async def next_page(self, interaction: discord.Interaction, button: discord.ui.Button):
-        self.page += 1
+        # Acknowledge immediately so Discord never times out the interaction.
+        await interaction.response.defer()
+        total_pages = max(1, (len(self.rows) + self.page_size - 1) // self.page_size)
+        self.page = min(total_pages - 1, self.page + 1)
         self.update_buttons()
-        await interaction.response.edit_message(embed=self.make_embed(), view=self)
+        await interaction.edit_original_response(embed=self.make_embed(), view=self)
 
-    @discord.ui.button(label="Close", emoji="✖️", style=discord.ButtonStyle.danger)
+    @discord.ui.button(label="Close", emoji="✖️", style=discord.ButtonStyle.danger, custom_id="extinction_birthday:list:close")
     async def close_list(self, interaction: discord.Interaction, button: discord.ui.Button):
+        # Defer first; deletion can take longer than Discord's 3-second deadline.
         await interaction.response.defer()
         await interaction.delete_original_response()
 
@@ -220,9 +228,12 @@ class BirthdayPanel(discord.ui.View):
             member_name = member.display_name if member else f"Former member ({user_id})"
             named_rows.append((member_name, month, day))
         view = BirthdayListView(named_rows)
-        await interaction.followup.send(
-            embed=view.make_embed(), view=view, ephemeral=False
+        message = await interaction.followup.send(
+            embed=view.make_embed(), view=view, ephemeral=False, wait=True
         )
+        # Bind this persistent view to its message so it remains interactive
+        # beyond the old 180-second timeout.
+        bot.add_view(view, message_id=message.id)
 
     @discord.ui.button(
         label="Remove My Birthday", style=discord.ButtonStyle.danger,
